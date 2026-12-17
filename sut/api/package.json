@@ -1,0 +1,14 @@
+{
+  "name": "bstackdemo-api-sut",
+  "version": "0.1.0",
+  "private": true,
+  "description": "Production-like HTTP API system under test for BrowserStack Load Testing: deterministic status codes, faults, error bodies and server-side counts",
+  "main": "src/index.js",
+  "engines": {
+    "node": ">=22"
+  },
+  "scripts": {
+    "start": "node src/index.js",
+    "test": "node --test --test-concurrency=1 \"test/*.test.js\""
+  }
+}
