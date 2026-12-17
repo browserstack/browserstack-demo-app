@@ -123,12 +123,12 @@ test('login, me, refresh and the token / cookie flows', async () => {
   assert.equal(refreshed.status, 200);
   assert.ok(refreshed.json.accessToken);
   assert.equal((await call('/auth/refresh', { method: 'POST', ...json({ refreshToken: res.json.accessToken }) })).status, 403);
-  assert.equal((await login('michaelr2', 'michaelr2pass')).username, 'michaelr2');
+  assert.equal((await login('michaelw', 'michaelwpass')).username, 'michaelw');
 });
 
 test('401 vs 403: /admin and /auth/<resource>', async () => {
   assert.equal((await call('/admin')).status, 401);
-  const user = await login('michaelr2', 'michaelr2pass');
+  const user = await login('michaelw', 'michaelwpass');
   assert.equal((await call('/admin', { headers: { authorization: `Bearer ${user.accessToken}` } })).status, 403);
   const admin = await login();
   assert.equal((await call('/admin', { headers: { authorization: `Bearer ${admin.accessToken}` } })).status, 200);

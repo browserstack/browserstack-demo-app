@@ -108,7 +108,7 @@ behind a bearer token (e.g. `/auth/products/1`).
 
 | Endpoint | Behaviour |
 | --- | --- |
-| `POST /auth/login` | `{ username, password, expiresInMins }` gives `accessToken` + `refreshToken` (also set as cookies). Demo user `emilys` / `emilyspass` (admin); every other user's password is `<username>pass`. Wrong credentials: 400 `Invalid credentials`. |
+| `POST /auth/login` | `{ username, password, expiresInMins }` gives `accessToken` + `refreshToken` (also set as cookies). The 100 users carry dummyjson's first 100 demo usernames (`emilys`, `michaelw`, `sophiab`, …) with password `<username>pass`, so credential files written for dummyjson work unchanged; `emilys` is the admin. Wrong credentials: 400 `Invalid credentials`. |
 | `GET /auth/me`, `POST /auth/refresh`, `POST /auth/logout` | Session. Bearer header or `accessToken` cookie. |
 | `GET /admin` | 401 without a token, 403 for a non-admin, 200 for `emilys`. |
 | `GET /bearer` | 401, or 200 for any bearer token (never echoed). |

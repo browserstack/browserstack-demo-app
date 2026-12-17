@@ -22,8 +22,6 @@ const CATEGORIES = ['beauty', 'fragrances', 'furniture', 'groceries', 'laptops',
 const BRANDS = ['Acme', 'Northwind', 'Globex', 'Initech', 'Umbrella', 'Stark', 'Wayne', 'Hooli', 'Vandelay', 'Soylent'];
 const ADJECTIVES = ['Classic', 'Premium', 'Compact', 'Ultra', 'Eco', 'Smart', 'Pro', 'Lite', 'Deluxe', 'Essential'];
 const NOUNS = ['Mascara', 'Perfume', 'Chair', 'Rice', 'Notebook', 'Phone', 'Tablet', 'Shirt', 'Dress', 'Racket'];
-const FIRST = ['Emily', 'Michael', 'Sophia', 'James', 'Emma', 'Olivia', 'Alexander', 'Ava', 'Ethan', 'Isabella', 'Liam', 'Mia'];
-const LAST = ['Johnson', 'Williams', 'Brown', 'Jones', 'Garcia', 'Miller', 'Davis', 'Rodriguez', 'Martinez', 'Wilson'];
 const WORDS = ['lorem', 'ipsum', 'dolor', 'sit', 'amet', 'load', 'test', 'request', 'metric', 'latency', 'status', 'error', 'report', 'stable', 'value'];
 const sentence = (n) => {
   const w = Array.from({ length: n }, () => pick(WORDS));
@@ -62,13 +60,54 @@ const products = Array.from({ length: 200 }, (_, i) => {
   };
 });
 
-// User 1 keeps dummyjson's well-known demo login (emilys / emilyspass) so migrated auth
-// scripts work unchanged; every other user's password is "<username>pass".
-const users = Array.from({ length: 100 }, (_, i) => {
+// dummyjson's first 100 demo users (first name, last name, username), so the credential
+// CSV / JSON files written for dummyjson log in unchanged; each password is "<username>pass".
+const DEMO_USERS = [
+  ['Emily', 'Johnson', 'emilys'], ['Michael', 'Williams', 'michaelw'],
+  ['Sophia', 'Brown', 'sophiab'], ['James', 'Davis', 'jamesd'], ['Emma', 'Miller', 'emmaj'],
+  ['Olivia', 'Wilson', 'oliviaw'], ['Alexander', 'Jones', 'alexanderj'], ['Ava', 'Taylor', 'avat'],
+  ['Ethan', 'Martinez', 'ethanm'], ['Isabella', 'Anderson', 'isabellad'],
+  ['Liam', 'Garcia', 'liamg'], ['Mia', 'Rodriguez', 'miar'], ['Noah', 'Hernandez', 'noahh'],
+  ['Charlotte', 'Lopez', 'charlottem'], ['William', 'Gonzalez', 'williamg'],
+  ['Avery', 'Perez', 'averyp'], ['Evelyn', 'Sanchez', 'evelyns'], ['Logan', 'Torres', 'logant'],
+  ['Abigail', 'Rivera', 'abigailr'], ['Jackson', 'Evans', 'jacksone'],
+  ['Madison', 'Collins', 'madisonc'], ['Elijah', 'Stewart', 'elijahs'],
+  ['Chloe', 'Morales', 'chloem'], ['Mateo', 'Nguyen', 'mateon'], ['Harper', 'Kelly', 'harpere'],
+  ['Evelyn', 'Gonzalez', 'evelyng'], ['Daniel', 'Cook', 'danielc'], ['Lily', 'Lee', 'lilyb'],
+  ['Henry', 'Hill', 'henryh'], ['Addison', 'Wright', 'addisonw'], ['Gabriel', 'Adams', 'gabriela'],
+  ['Natalie', 'Harris', 'natalieh'], ['Carter', 'Baker', 'carterb'],
+  ['Sofia', 'Mitchell', 'sofiam'], ['Jack', 'Ward', 'jackw'], ['Harper', 'Turner', 'harpert'],
+  ['Mason', 'Parker', 'masonp'], ['Aria', 'Roberts', 'ariar'], ['Lucas', 'Gray', 'lucasg'],
+  ['Ella', 'Adams', 'ellaa'], ['Evan', 'Reed', 'evanr'], ['Avery', 'Carter', 'averyc'],
+  ['Benjamin', 'Foster', 'benjaminf'], ['Scarlett', 'Wright', 'scarlettw'],
+  ['Lincoln', 'Kelly', 'lincolnk'], ['Hannah', 'Robinson', 'hannahr'],
+  ['Nicholas', 'Bailey', 'nicholasb'], ['Luna', 'Russell', 'lunar'], ['Jacob', 'Cooper', 'jacobc'],
+  ['Stella', 'Hughes', 'stellah'], ['Eli', 'Bennett', 'elib'], ['Grace', 'Perry', 'gracep'],
+  ['Lucas', 'Gordon', 'lucasgx'], ['Ava', 'Harrison', 'avah'], ['Owen', 'Fisher', 'owenf'],
+  ['Samantha', 'Howard', 'samanthah'], ['Nathan', 'Dixon', 'nathand'],
+  ['Bella', 'Grant', 'bellag'], ['Ethan', 'Fletcher', 'ethanf'],
+  ['Lillian', 'Simmons', 'lillians'], ['Mason', 'Pearson', 'masonpx'],
+  ['Leah', 'Henderson', 'leahh'], ['Logan', 'Lawson', 'loganl'], ['Avery', 'Barnes', 'averyb'],
+  ['Caleb', 'Perkins', 'calebp'], ['Aria', 'Ferguson', 'ariaf'], ['Gabriel', 'Hayes', 'gabrielh'],
+  ['Layla', 'Sullivan', 'laylas'], ['Christopher', 'West', 'christopherw'],
+  ['Zoe', 'Nicholson', 'zoen'], ['Nolan', 'Bryant', 'nolanb'],
+  ['Victoria', 'McDonald', 'victoriam'], ['Max', 'Russell', 'maxr'],
+  ['Penelope', 'Harper', 'penelopeh'], ['Ryan', 'Graham', 'ryang'],
+  ['Madeline', 'Simpson', 'madelines'], ['Jonathan', 'Pierce', 'jonathanp'],
+  ['Eleanor', 'Tyler', 'eleanort'], ['Isaac', 'Lawrence', 'isaacl'],
+  ['Hazel', 'Gardner', 'hazelg'], ['Austin', 'Hudson', 'austinh'],
+  ['Lillian', 'Bishop', 'lillianb'], ['Dylan', 'Wells', 'dylanw'],
+  ['Aaliyah', 'Hanson', 'aaliyahh'], ['Cameron', 'Burke', 'cameronb'], ['Nora', 'Mills', 'noram'],
+  ['Hunter', 'Gordon', 'hunterg'], ['Aubrey', 'Wagner', 'aubreyw'],
+  ['Brayden', 'Fleming', 'braydenf'], ['Scarlett', 'Bowman', 'scarlettb'],
+  ['Levi', 'Hicks', 'levih'], ['Autumn', 'Gomez', 'autumng'], ['Julian', 'Newton', 'juliann'],
+  ['Ruby', 'Andrews', 'rubya'], ['Miles', 'Stevenson', 'miless'], ['Aurora', 'Lawson', 'auroral'],
+  ['Oscar', 'Powers', 'oscarp'], ['Clara', 'Berry', 'clarab'], ['Gavin', 'Stanley', 'gavins'],
+  ['Lila', 'Hudson', 'lilah'],
+];
+
+const users = DEMO_USERS.map(([firstName, lastName, username], i) => {
   const id = i + 1;
-  const firstName = id === 1 ? 'Emily' : FIRST[i % FIRST.length];
-  const lastName = id === 1 ? 'Johnson' : LAST[(i * 7) % LAST.length];
-  const username = id === 1 ? 'emilys' : `${firstName.toLowerCase()}${lastName[0].toLowerCase()}${id}`;
   return {
     id,
     firstName,
