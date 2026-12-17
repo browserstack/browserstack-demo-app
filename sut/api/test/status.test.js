@@ -118,7 +118,10 @@ test('/redirect/<n> chains n hops to /http/200 and keeps the run id', async () =
   assert.equal(s.status['200'], 1);
   assert.equal((await get('/redirect/1?redirectStatus=307')).status, 307);
   assert.equal((await get('/redirect/0')).status, 400);
-  assert.equal((await get('/redirect-to?url=https://evil.example')).status, 400);
+  for (const url of ['https://evil.example', '//evil.example', '/%09/evil.example', '/%20/evil.example', '/%5Cevil.example']) {
+    assert.equal((await get(`/redirect-to?url=${url}`)).status, 400, url);
+  }
+  assert.equal((await get('/redirect-to?url=/products/1')).headers.location, '/products/1');
 });
 
 test('/etag answers 304 on If-None-Match and 412 on a failed If-Match', async () => {

@@ -8,7 +8,15 @@ const { STATUS_TEXT } = require('../respond');
 const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
 
 // Relative, same-host paths only, so /redirect-to cannot be used as an open redirect.
-const safeLocation = (value) => typeof value === 'string' && /^\/(?![/\\])/.test(value) && !/[\r\n\\]/.test(value);
+// Control characters and spaces are refused too: browsers strip e.g. a tab, turning "/\t/x" into "//x".
+const safeLocation = (value) => {
+  if (typeof value !== 'string' || !/^\/(?![/\\])/.test(value) || /[\x00-\x20\x7f\\]/.test(value)) return false;
+  try {
+    return new URL(value, 'http://sut.local').origin === 'http://sut.local';
+  } catch {
+    return false;
+  }
+};
 
 // Carries the query string (run id, knobs) onto the next hop, so every hop of a redirect
 // chain is counted under the same run.
