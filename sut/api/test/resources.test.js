@@ -204,3 +204,31 @@ test('echo, headers masking, form, multipart upload, bytes and content types', a
   assert.match((await call('/xml')).headers['content-type'], /application\/xml/);
   assert.match((await call('/html')).text, /<h1 id="title">/);
 });
+
+test('/jp serves jsonplaceholder shapes: bare arrays, field filters and fake writes', async () => {
+  const posts = await call('/jp/posts');
+  assert.ok(Array.isArray(posts.json));
+  assert.equal(posts.json.length, 100);
+  assert.equal((await call('/jp/posts/1')).json.id, 1);
+  const byUser = (await call('/jp/posts?userId=1')).json;
+  assert.equal(byUser.length, 10);
+  assert.ok(byUser.every((p) => p.userId === 1));
+  assert.deepEqual((await call('/jp/users/1/posts')).json, byUser);
+  assert.equal((await call('/jp/comments?postId=1')).json.length, 5);
+  const created = await call('/jp/posts', { method: 'POST', ...json({ title: 'k6 test', body: 'b', userId: 1 }) });
+  assert.equal(created.status, 201);
+  assert.equal(created.json.id, 101);
+  assert.equal(created.json.title, 'k6 test');
+  assert.equal((await call('/jp/posts/1', { method: 'PUT', ...json({ title: 'updated title' }) })).json.title, 'updated title');
+  assert.equal((await call('/jp/posts/1', { method: 'PATCH', ...json({ title: 'p' }) })).json.body, posts.json[0].body);
+  assert.deepEqual((await call('/jp/posts/1', { method: 'DELETE' })).json, {});
+  assert.equal((await call('/jp/posts/999')).status, 404);
+  assert.equal((await call('/jp/photos')).json.length, 500);
+});
+
+test('httpbin extras: /anything/<path> echoes the full path, /ip reports the client', async () => {
+  const any = await call('/anything/bind/7/sku-1/red?x=1');
+  assert.equal(any.json.path, '/anything/bind/7/sku-1/red');
+  assert.deepEqual(any.json.args, { x: '1' });
+  assert.equal((await call('/ip', { headers: { 'x-forwarded-for': '203.0.113.9, 10.0.0.1' } })).json.origin, '203.0.113.9');
+});

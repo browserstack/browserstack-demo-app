@@ -41,6 +41,9 @@ const echo = async (ctx) => {
   });
 };
 
+// The client address as the SUT sees it (the load balancer's X-Forwarded-For when present).
+const ip = (ctx) => ctx.json(200, { origin: String(ctx.req.headers['x-forwarded-for'] || ctx.req.socket.remoteAddress || '').split(',')[0].trim() });
+
 const headers = (ctx) => ctx.json(200, { headers: safeHeaders(ctx.req.headers) });
 
 const form = async (ctx) => {
@@ -98,6 +101,8 @@ const ANY = ['GET', 'POST', 'PUT', 'PATCH', 'DELETE'];
 const routes = [
   { methods: ANY, path: '/echo', handler: echo },
   { methods: ANY, path: '/anything', handler: echo },
+  { methods: ANY, path: '/anything/:rest*', handler: echo },
+  { methods: ['GET'], path: '/ip', handler: ip },
   { methods: ['GET'], path: '/get', handler: echo },
   { methods: ['POST'], path: '/post', handler: echo },
   { methods: ['PUT'], path: '/put', handler: echo },

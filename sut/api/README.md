@@ -118,11 +118,22 @@ behind a bearer token (e.g. `/auth/products/1`).
 
 Tokens are stateless HS256 JWTs, so nothing is held in server memory.
 
+### jsonplaceholder shapes (`/jp`)
+
+`/jp/posts`, `/jp/comments`, `/jp/users`, `/jp/albums`, `/jp/photos`, `/jp/todos` return bare
+arrays and objects like jsonplaceholder: `?field=value` filters (`/jp/posts?userId=1`),
+`POST` gives 201 with the body and `id` = total + 1, `PUT` / `PATCH` / `DELETE` answer without
+saving, plus `/jp/users/<id>/{posts,todos,albums}`, `/jp/posts/<id>/comments` and
+`/jp/albums/<id>/photos`. Sizes match jsonplaceholder (100 posts, 500 comments, 10 users, 200
+todos) except photos: 500 instead of 5000, to keep list calls small under load. They live under
+`/jp` because dummyjson uses the same paths with a wrapped shape, so a migrated script changes
+its base URL from `https://jsonplaceholder.typicode.com` to `https://<host>/jp`.
+
 ### Content
 
-`ANY /echo` (also `/anything`, `/get`, `/post`, `/put`, `/patch`, `/delete`) returns the method,
+`ANY /echo` (also `/anything`, `/anything/<any path>`, `/get`, `/post`, `/put`, `/patch`, `/delete`) returns the method,
 query, headers (credentials replaced by scheme, length and hash), body size and SHA-256.
-`GET /headers`, `POST /form` (urlencoded), `POST /upload` (multipart: size and SHA-256 per
+`GET /headers`, `GET /ip`, `POST /form` (urlencoded), `POST /upload` (multipart: size and SHA-256 per
 file), `GET /bytes/<n>?seed=&gzip=1` (deterministic bytes), `GET /gzip`, `/html`, `/xml`, `/text`,
 `/json`.
 

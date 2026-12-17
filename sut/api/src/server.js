@@ -12,17 +12,19 @@ const status = require('./routes/status');
 const resources = require('./routes/resources');
 const authRoutes = require('./routes/auth');
 const content = require('./routes/content');
+const jsonplaceholder = require('./routes/jsonplaceholder');
 
 const compile = (route) => {
   const names = [];
-  const pattern = route.path.replace(/:(\w+)/g, (_, name) => {
+  // :name matches one segment; :name* matches the rest of the path.
+  const pattern = route.path.replace(/:(\w+)(\*?)/g, (_, name, rest) => {
     names.push(name);
-    return '([^/]+)';
+    return rest ? '(.+)' : '([^/]+)';
   });
   return { ...route, regex: new RegExp(`^${pattern}$`), names };
 };
 
-const ROUTES = [...status.routes, ...authRoutes.routes, ...resources.routes, ...content.routes].map(compile);
+const ROUTES = [...status.routes, ...authRoutes.routes, ...resources.routes, ...jsonplaceholder.routes, ...content.routes].map(compile);
 
 // The first route whose path matches, plus every method the path allows (for 405 / Allow).
 const match = (path, method) => {
@@ -59,6 +61,7 @@ const ENDPOINTS = {
     'GET /products/categories, /products/category-list, /products/category/<slug>': 'Categories.',
     'POST /orders': 'Bearer token required. 201, or 400 / 401 / 409 (stock) / 422.',
     '/auth/<resource>': 'Any resource path behind a bearer token, e.g. /auth/products/1.',
+    '/jp/{posts,comments,users,albums,photos,todos}': 'jsonplaceholder shapes (bare arrays, ?field=value filters, POST 201 echo, PUT/PATCH/DELETE), plus /jp/users/<id>/{posts,todos,albums}, /jp/posts/<id>/comments, /jp/albums/<id>/photos.',
   },
   auth: {
     'POST /auth/login': '{ username, password, expiresInMins } -> accessToken / refreshToken (also set as cookies). Demo user: emilys / emilyspass; others <username>pass.',
@@ -68,8 +71,9 @@ const ENDPOINTS = {
     'GET /cookies, /cookies/set?k=v, /cookies/delete?k': 'Cookies.',
   },
   content: {
-    'ANY /echo, /anything, /get, /post, /put, /patch, /delete': 'Echo of method, query, headers (credentials masked), body size and sha256.',
+    'ANY /echo, /anything[/*], /get, /post, /put, /patch, /delete': 'Echo of method, query, headers (credentials masked), body size and sha256.',
     'GET /headers': 'Request headers (credentials masked).',
+    'GET /ip': 'Client address as the SUT sees it.',
     'POST /form, POST /upload': 'urlencoded form echo; multipart upload -> size and sha256 per file.',
     'GET /bytes/<n>?seed=&gzip=1': 'n deterministic bytes.',
     'GET /gzip, /html, /xml, /text, /json': 'Content types.',
