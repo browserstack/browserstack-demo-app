@@ -14,14 +14,29 @@ const authRoutes = require('./routes/auth');
 const content = require('./routes/content');
 const jsonplaceholder = require('./routes/jsonplaceholder');
 
-const compile = (route) => {
-  const names = [];
-  // :name matches one segment; :name* matches the rest of the path.
-  const pattern = route.path.replace(/:(\w+)(\*?)/g, (_, name, rest) => {
-    names.push(name);
-    return rest ? '(.+)' : '([^/]+)';
-  });
-  return { ...route, regex: new RegExp(`^${pattern}$`), names };
+// :name matches one non-empty segment; :name* (last segment only) matches the non-empty rest of the path.
+const compile = (route) => ({ ...route, segments: route.path.split('/') });
+
+// Params when path matches the route's segments, else null. Plain string comparison, no RegExp.
+const matchSegments = (segments, parts) => {
+  const params = {};
+  for (let i = 0; i < segments.length; i += 1) {
+    const seg = segments[i];
+    if (seg.startsWith(':') && seg.endsWith('*')) {
+      const rest = parts.slice(i).join('/');
+      if (!rest) return null;
+      params[seg.slice(1, -1)] = rest;
+      return params;
+    }
+    if (i >= parts.length) return null;
+    if (seg.startsWith(':')) {
+      if (!parts[i]) return null;
+      params[seg.slice(1)] = parts[i];
+    } else if (seg !== parts[i]) {
+      return null;
+    }
+  }
+  return parts.length === segments.length ? params : null;
 };
 
 const ROUTES = [...status.routes, ...authRoutes.routes, ...resources.routes, ...jsonplaceholder.routes, ...content.routes].map(compile);
@@ -29,16 +44,13 @@ const ROUTES = [...status.routes, ...authRoutes.routes, ...resources.routes, ...
 // The first route whose path matches, plus every method the path allows (for 405 / Allow).
 const match = (path, method) => {
   const allowed = new Set();
+  const parts = path.split('/');
   for (const route of ROUTES) {
-    const m = route.regex.exec(path);
-    if (!m) continue;
+    const params = matchSegments(route.segments, parts);
+    if (!params) continue;
     route.methods.forEach((x) => allowed.add(x));
     const wants = method === 'HEAD' ? 'GET' : method;
-    if (route.methods.includes(wants)) {
-      const params = {};
-      route.names.forEach((name, i) => { params[name] = m[i + 1]; });
-      return { route, params, allowed };
-    }
+    if (route.methods.includes(wants)) return { route, params, allowed };
   }
   return { route: null, allowed };
 };
@@ -192,6 +204,8 @@ const createServer = ({ basePath = process.env.SUT_BASE_PATH || '' } = {}) => {
     }
   };
 
+  // Plaintext by design: TLS is terminated by the load balancer in front of the SUT.
+  // nosemgrep: problem-based-packs.insecure-transport.js-node.using-http-server.using-http-server
   const server = http.createServer((req, res) => {
     handle(req, res).catch((err) => {
       log('fatal_request', { error: err.message });
