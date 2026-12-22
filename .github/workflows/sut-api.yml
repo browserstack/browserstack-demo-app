@@ -1,0 +1,41 @@
+# Unit tests for the HTTP API SUT in sut/api.
+name: SUT api
+
+on:
+  pull_request:
+    branches: ["master", "main"]
+    paths: ["sut/api/**", ".github/workflows/sut-api.yml"]
+  push:
+    branches: ["master", "main"]
+    paths: ["sut/api/**", ".github/workflows/sut-api.yml"]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: sut-api-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  unit:
+    name: unit (node ${{ matrix.node }})
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    strategy:
+      fail-fast: false
+      matrix:
+        # Keep in sync with "engines" in sut/api/package.json.
+        node: [22, 24, 26]
+    defaults:
+      run:
+        working-directory: sut/api
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          # The job only reads the repo; don't leave the token in .git/config.
+          persist-credentials: false
+      - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
+        with:
+          node-version: ${{ matrix.node }}
+      - run: npm test
