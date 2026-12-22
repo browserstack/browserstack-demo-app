@@ -160,7 +160,7 @@ const drip = async (ctx) => {
   const chunks = readInt(ctx.query, 'chunks', { min: 1, max: config.maxChunks }) ?? 10;
   const bytes = readInt(ctx.query, 'bytes', { min: chunks, max: config.maxBytes }) ?? Math.max(chunks, 100);
   if (ttfbMs) await sleep(ttfbMs);
-  // A client that gives up is counted as a fault, so /stats requests = responses + faults.
+  // A client that gives up is counted as a client_aborted fault (faults are also in `responses`).
   if (ctx.req.socket.destroyed) return ctx.fault('client_aborted');
   ctx.done = true;
   ctx.res.writeHead(200, { ...ctx.baseHeaders(), 'Content-Type': 'application/octet-stream', 'Content-Length': bytes });

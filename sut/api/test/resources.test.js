@@ -282,4 +282,7 @@ test('/bytes?gzip=1 honours gzip;q=0 in Accept-Encoding', async () => {
   assert.equal((await call('/bytes/32?gzip=1', { headers: { 'accept-encoding': 'gzip;q=0' } })).headers['content-encoding'], undefined);
   assert.equal((await call('/bytes/32?gzip=1', { headers: { 'accept-encoding': 'br, gzip;q=1' } })).headers['content-encoding'], 'gzip');
   assert.equal((await call('/bytes/32?gzip=1', { headers: { 'accept-encoding': 'identity' } })).headers['content-encoding'], undefined);
+  // An explicit gzip;q=0 wins over the wildcard.
+  assert.equal((await call('/bytes/32?gzip=1', { headers: { 'accept-encoding': 'gzip;q=0, *;q=1' } })).headers['content-encoding'], undefined);
+  assert.equal((await call('/bytes/32?gzip=1', { headers: { 'accept-encoding': '*' } })).headers['content-encoding'], 'gzip');
 });

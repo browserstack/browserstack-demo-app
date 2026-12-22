@@ -230,6 +230,10 @@ test('run ids longer than 128 characters are a 400, not truncated into another r
   assert.equal(tooLong.json.code, 'BAD_KNOB');
   assert.equal((await get(`/http/200`, { headers: { 'x-sut-run': `${long}y` } })).status, 400);
   assert.equal(stats.snapshot(long).requests, 1);
+  assert.match(tooLong.headers['x-request-id'], /\S/);
+  assert.equal(tooLong.json.requestId, tooLong.headers['x-request-id']);
+  // Rejected ids are counted under no run, the default one included.
+  assert.equal(stats.snapshot(stats.DEFAULT_RUN), null);
   assert.equal((await get(`/stats?run=${long}x`)).status, 400);
   assert.equal((await get(`/reset?run=${long}x`, { method: 'POST' })).status, 400);
 });

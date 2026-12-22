@@ -5,7 +5,7 @@ const http = require('http');
 const config = require('./config');
 const knobsLib = require('./knobs');
 const stats = require('./stats');
-const { Ctx, requestIdFor, traceHeaders } = require('./respond');
+const { Ctx, requestIdFor, traceHeaders, errorBody, renderError, negotiate } = require('./respond');
 const { BodyError } = require('./body');
 const { log, describeAuth } = require('./log');
 const status = require('./routes/status');
@@ -159,13 +159,22 @@ const createServer = ({ basePath = process.env.SUT_BASE_PATH || '' } = {}) => {
     }
 
     const params = knobsLib.withHeaderKnobs(url.searchParams, req.headers);
+    // An invalid run id has no run to be counted under, so it is answered before a stats context
+    // exists; counting it under the default run would mix it into untagged traffic.
+    if (params.get('run') && !stats.isValidRun(params.get('run'))) {
+      const body = errorBody(400, `run must be at most ${stats.MAX_RUN_LENGTH} characters`, { code: 'BAD_KNOB', requestId: requestIdFor(req) });
+      const format = knobsLib.FORMATS.has(params.get('format')) ? params.get('format') : undefined;
+      const { type, text } = renderError(body, negotiate(format, req.headers.accept));
+      res.writeHead(400, { ...traceHeaders(body.requestId, startedAt), 'Content-Type': type, 'Cache-Control': 'no-store', 'Access-Control-Allow-Origin': '*' });
+      return res.end(text);
+    }
     let knobs;
     let knobError;
     try {
       knobs = knobsLib.parse(params);
     } catch (err) {
       if (!(err instanceof knobsLib.KnobError)) throw err;
-      knobs = { run: stats.isValidRun(params.get('run')) ? params.get('run') : undefined, delayMs: 0 };
+      knobs = { run: params.get('run') || undefined, delayMs: 0 };
       knobError = err;
     }
     const ctx = new Ctx(req, res, { url, path, knobs, startedAt });
