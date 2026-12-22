@@ -146,6 +146,9 @@ file), `GET /bytes/<n>?seed=&gzip=1` (deterministic bytes), `GET /gzip`, `/html`
 | `GET /healthz` | Liveness. |
 
 These meta endpoints are not counted, so polling them never changes a run's figures.
+A run id is 1-128 characters; a longer one is a 400 (`BAD_KNOB`) everywhere rather than being cut
+short into another run's counts. A client that disconnects before its response is complete is
+counted as a `client_aborted` fault, so a client timeout still shows up in `responses` and `faults`.
 
 ## What a Load Testing run can assert
 

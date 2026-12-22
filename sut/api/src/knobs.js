@@ -3,6 +3,7 @@
 // with a bad value is a 400, so a typo in a test script fails loudly instead of skewing a metric.
 
 const config = require('./config');
+const { MAX_RUN_LENGTH } = require('./stats');
 
 class KnobError extends Error {}
 
@@ -41,8 +42,10 @@ const parse = (params) => {
   if (format !== undefined && !FORMATS.has(format)) {
     throw new KnobError(`format must be one of ${[...FORMATS].join(', ')}, got "${format}"`);
   }
+  const run = params.get('run') || undefined;
+  if (run !== undefined && run.length > MAX_RUN_LENGTH) throw new KnobError(`run must be at most ${MAX_RUN_LENGTH} characters, got ${run.length}`);
   return {
-    run: params.get('run') || undefined,
+    run,
     delayMs: readInt(params, 'delayMs', { max: config.maxDelayMs }) ?? 0,
     // Forces any endpoint to answer with this status (and the standard error body) instead
     // of running, e.g. GET /products with x-sut-status: 503.

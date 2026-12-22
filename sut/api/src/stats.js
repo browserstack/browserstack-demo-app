@@ -22,7 +22,12 @@ const emptyRun = () => ({
 
 const runs = new Map();
 
-const runKey = (run) => (typeof run === 'string' && run.length > 0 ? run.slice(0, 128) : DEFAULT_RUN);
+// Longer ids are rejected (400) by the knob parser and the meta endpoints rather than truncated,
+// which would merge two runs that share a 128-character prefix.
+const MAX_RUN_LENGTH = 128;
+const isValidRun = (run) => typeof run === 'string' && run.length > 0 && run.length <= MAX_RUN_LENGTH;
+
+const runKey = (run) => (isValidRun(run) ? run : DEFAULT_RUN);
 
 const get = (run) => {
   const key = runKey(run);
@@ -42,6 +47,8 @@ const bump = (bucket, key, by = 1) => {
 
 module.exports = {
   DEFAULT_RUN,
+  MAX_RUN_LENGTH,
+  isValidRun,
   runKey,
   get,
   bump,

@@ -140,7 +140,8 @@ test('faults below HTTP: reset, empty reply, hang and truncated body all fail th
   const hang = await get('/fault/hang?ms=5000&run=f');
   assert.equal(hang.error?.message, 'client timeout');
   const trunc = await get('/fault/truncated?run=f');
-  assert.ok(trunc.error || trunc.status === 200, 'truncated body: the client sees an aborted response');
+  assert.ok(trunc.error, 'truncated body: the client sees an aborted response');
+  assert.equal(trunc.status, 200);
   const malformed = await get('/fault/malformed-json?run=f');
   assert.equal(malformed.status, 200);
   assert.equal(malformed.json, undefined);
@@ -176,4 +177,59 @@ test('every response carries X-Request-Id (echoed when sent) and Server-Timing',
   const r = await get('/products/1', { headers: { 'x-request-id': 'abc-123' } });
   assert.equal(r.headers['x-request-id'], 'abc-123');
   assert.match(r.headers['server-timing'], /^app;dur=\d+$/);
+});
+
+test('redirect targets must be printable ASCII; redirects honour the retryAfter knob', async () => {
+  const euro = await get('/redirect-to?url=/%E2%82%AC');
+  assert.equal(euro.status, 400);
+  assert.equal(euro.json.code, 'BAD_KNOB');
+  assert.equal((await get('/http/302?location=/%E2%82%AC')).json.code, 'BAD_KNOB');
+  const chain = await get('/redirect/2?retryAfter=5&run=ra');
+  assert.equal(chain.status, 302);
+  assert.equal(chain.headers['retry-after'], '5');
+  const to = await get('/redirect-to?url=/http/200&retryAfter=7&run=ra');
+  assert.equal(to.headers.location, '/http/200');
+  assert.equal(to.headers['retry-after'], '7');
+  assert.equal(stats.snapshot('ra').retryAfterSent, 2);
+});
+
+// Opens the request and destroys it after `ms`, then waits for the server to notice.
+const abortAfter = (path, ms, settleMs) => new Promise((resolve) => {
+  const req = require('http').get({ host: '127.0.0.1', port: sut.port, path, agent: false }, (res) => res.resume());
+  req.on('error', () => {});
+  setTimeout(() => { req.destroy(); setTimeout(resolve, settleMs); }, ms);
+});
+
+test('client aborts on /drip and /chunked are counted as client_aborted faults', async () => {
+  await abortAfter('/drip?ttfbMs=400&durationMs=0&chunks=1&bytes=10&run=ab', 100, 500);
+  await abortAfter('/drip?ttfbMs=0&durationMs=600&chunks=4&bytes=40&run=ab', 100, 700);
+  await abortAfter('/chunked?chunks=5&size=4&intervalMs=200&run=ab', 250, 800);
+  const s = stats.snapshot('ab');
+  assert.equal(s.requests, 3);
+  assert.equal(s.faults.client_aborted, 3);
+  assert.equal(Object.values(s.responses).reduce((a, b) => a + b, 0), 3);
+});
+
+test('meta and preflight responses carry X-Request-Id and Server-Timing too', async () => {
+  for (const path of ['/healthz', '/stats', '/']) {
+    const r = await get(path, { headers: { 'x-request-id': 'meta-1' } });
+    assert.equal(r.headers['x-request-id'], 'meta-1', path);
+    assert.match(r.headers['server-timing'], /^app;dur=\d+$/, path);
+  }
+  const pre = await get('/products', { method: 'OPTIONS', headers: { 'access-control-request-method': 'GET' } });
+  assert.equal(pre.status, 204);
+  assert.ok(pre.headers['x-request-id']);
+  assert.match(pre.headers['server-timing'], /^app;dur=\d+$/);
+});
+
+test('run ids longer than 128 characters are a 400, not truncated into another run', async () => {
+  const long = 'a'.repeat(128);
+  assert.equal((await get(`/http/200?run=${long}`)).status, 200);
+  const tooLong = await get(`/http/200?run=${long}x`);
+  assert.equal(tooLong.status, 400);
+  assert.equal(tooLong.json.code, 'BAD_KNOB');
+  assert.equal((await get(`/http/200`, { headers: { 'x-sut-run': `${long}y` } })).status, 400);
+  assert.equal(stats.snapshot(long).requests, 1);
+  assert.equal((await get(`/stats?run=${long}x`)).status, 400);
+  assert.equal((await get(`/reset?run=${long}x`, { method: 'POST' })).status, 400);
 });

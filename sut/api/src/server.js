@@ -5,7 +5,7 @@ const http = require('http');
 const config = require('./config');
 const knobsLib = require('./knobs');
 const stats = require('./stats');
-const { Ctx } = require('./respond');
+const { Ctx, requestIdFor, traceHeaders } = require('./respond');
 const { BodyError } = require('./body');
 const { log, describeAuth } = require('./log');
 const status = require('./routes/status');
@@ -102,8 +102,14 @@ const ENDPOINTS = {
   meta: { 'GET /stats?run=<id>': 'Server-side counts for a run (no run: run ids).', 'POST /reset?run=<id>': 'Clears one run (no run: all).', 'GET /healthz': 'Liveness.' },
 };
 
-const sendMeta = (res, code, body) => {
-  res.writeHead(code, { 'Content-Type': 'application/json', 'Cache-Control': 'no-store', 'Access-Control-Allow-Origin': '*' });
+// Meta responses are never counted in /stats but still carry the tracing headers.
+const sendMeta = (req, res, code, body, startedAt = Date.now()) => {
+  res.writeHead(code, {
+    ...traceHeaders(requestIdFor(req), startedAt),
+    'Content-Type': 'application/json',
+    'Cache-Control': 'no-store',
+    'Access-Control-Allow-Origin': '*',
+  });
   res.end(JSON.stringify(body));
 };
 
@@ -115,31 +121,35 @@ const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
 const createServer = ({ basePath = process.env.SUT_BASE_PATH || '' } = {}) => {
   const handle = async (req, res) => {
     const startedAt = Date.now();
+    const meta = (code, body) => sendMeta(req, res, code, body, startedAt);
     let url;
     try {
       url = new URL(req.url, 'http://sut.local');
     } catch {
-      return sendMeta(res, 400, { error: 'bad request URL' });
+      return meta(400, { error: 'bad request URL' });
     }
     const path = stripBase(url.pathname, basePath);
 
-    if (path === '/' && req.method === 'GET') return sendMeta(res, 200, { service: 'bstackdemo API SUT', ...ENDPOINTS });
-    if (path === '/healthz') return sendMeta(res, 200, { status: 'ok' });
+    if (path === '/' && req.method === 'GET') return meta(200, { service: 'bstackdemo API SUT', ...ENDPOINTS });
+    if (path === '/healthz') return meta(200, { status: 'ok' });
     if (path === '/stats' && req.method === 'GET') {
       const run = url.searchParams.get('run') || undefined;
-      if (!run) return sendMeta(res, 200, { runs: stats.list() });
+      if (run !== undefined && !stats.isValidRun(run)) return meta(400, { error: `run must be at most ${stats.MAX_RUN_LENGTH} characters` });
+      if (!run) return meta(200, { runs: stats.list() });
       const snapshot = stats.snapshot(run);
-      return snapshot ? sendMeta(res, 200, { run, ...snapshot }) : sendMeta(res, 404, { error: `no stats for run "${run}"` });
+      return snapshot ? meta(200, { run, ...snapshot }) : meta(404, { error: `no stats for run "${run}"` });
     }
     if (path === '/reset' && req.method === 'POST') {
       const run = url.searchParams.get('run') || undefined;
+      if (run !== undefined && !stats.isValidRun(run)) return meta(400, { error: `run must be at most ${stats.MAX_RUN_LENGTH} characters` });
       stats.reset(run);
       status.resetMixes(run);
-      return sendMeta(res, 200, { reset: run || 'all' });
+      return meta(200, { reset: run || 'all' });
     }
     // CORS preflight from the browser console page.
     if (req.method === 'OPTIONS' && req.headers['access-control-request-method']) {
       res.writeHead(204, {
+        ...traceHeaders(requestIdFor(req), startedAt),
         'Access-Control-Allow-Origin': '*',
         'Access-Control-Allow-Methods': 'GET, POST, PUT, PATCH, DELETE, OPTIONS',
         'Access-Control-Allow-Headers': '*',
@@ -155,7 +165,7 @@ const createServer = ({ basePath = process.env.SUT_BASE_PATH || '' } = {}) => {
       knobs = knobsLib.parse(params);
     } catch (err) {
       if (!(err instanceof knobsLib.KnobError)) throw err;
-      knobs = { run: params.get('run') || undefined, delayMs: 0 };
+      knobs = { run: stats.isValidRun(params.get('run')) ? params.get('run') : undefined, delayMs: 0 };
       knobError = err;
     }
     const ctx = new Ctx(req, res, { url, path, knobs, startedAt });
@@ -209,7 +219,7 @@ const createServer = ({ basePath = process.env.SUT_BASE_PATH || '' } = {}) => {
   const server = http.createServer((req, res) => {
     handle(req, res).catch((err) => {
       log('fatal_request', { error: err.message });
-      if (!res.headersSent) sendMeta(res, 500, { error: 'internal error' });
+      if (!res.headersSent) sendMeta(req, res, 500, { error: 'internal error' });
     });
   });
   server.keepAliveTimeout = config.keepAliveTimeoutMs;

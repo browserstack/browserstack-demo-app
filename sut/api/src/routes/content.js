@@ -68,6 +68,14 @@ const upload = async (ctx) => {
   });
 };
 
+// True when Accept-Encoding lists gzip (or *) with a non-zero q; `gzip;q=0` means "never gzip" (RFC 9110).
+const acceptsGzip = (header) => String(header || '').split(',').some((entry) => {
+  const [token, ...params] = entry.trim().toLowerCase().split(';');
+  if (token !== 'gzip' && token !== '*') return false;
+  const q = params.map((p) => p.trim()).find((p) => p.startsWith('q='));
+  return q === undefined || Number(q.slice(2)) > 0;
+});
+
 // n deterministic bytes (seeded), optionally gzipped when the client accepts it and ?gzip=1.
 const bytes = (ctx) => {
   const n = Number(ctx.params.n);
@@ -79,7 +87,7 @@ const bytes = (ctx) => {
     if (i % 32 === 0) block = crypto.createHash('sha256').update(`${seed}:${counter++}`).digest();
     out[i] = block[i % 32];
   }
-  const wantsGzip = ctx.query.get('gzip') === '1' && /\bgzip\b/.test(String(ctx.req.headers['accept-encoding'] || ''));
+  const wantsGzip = ctx.query.get('gzip') === '1' && acceptsGzip(ctx.req.headers['accept-encoding']);
   if (wantsGzip) return ctx.send(200, zlib.gzipSync(out), 'application/octet-stream', { 'Content-Encoding': 'gzip', Vary: 'Accept-Encoding' });
   return ctx.send(200, out, 'application/octet-stream');
 };

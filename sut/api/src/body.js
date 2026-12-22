@@ -71,23 +71,26 @@ const parseMultipart = (buf, contentType) => {
   const match = /boundary=(?:"([^"]+)"|([^;]+))/i.exec(contentType || '');
   if (!match) throw new BodyError(400, 'multipart/form-data needs a boundary', 'INVALID_MULTIPART');
   const boundary = Buffer.from(`--${match[1] || match[2]}`);
+  // Later delimiters always follow a CRLF, so file bytes that merely contain "--<boundary>" stay in the part.
+  const delimiter = Buffer.from(`\r\n--${match[1] || match[2]}`);
   const parts = [];
   let start = buf.indexOf(boundary);
   if (start < 0) throw new BodyError(400, 'Multipart body does not contain the boundary', 'INVALID_MULTIPART');
   while (start >= 0) {
-    const next = buf.indexOf(boundary, start + boundary.length);
+    const next = buf.indexOf(delimiter, start + boundary.length);
     if (next < 0) break;
-    const part = buf.subarray(start + boundary.length + 2, next - 2); // skip CRLF after boundary, before next
+    const part = buf.subarray(start + boundary.length + 2, next); // skip CRLF after boundary
     const split = part.indexOf('\r\n\r\n');
     if (split >= 0) {
       const head = part.subarray(0, split).toString('utf8');
       const content = part.subarray(split + 4);
-      const name = /name="([^"]*)"/i.exec(head)?.[1];
-      const filename = /filename="([^"]*)"/i.exec(head)?.[1];
+      // `;\s*name=` so `name` is never read out of `filename="..."`.
+      const name = /;\s*name="([^"]*)"/i.exec(head)?.[1];
+      const filename = /;\s*filename="([^"]*)"/i.exec(head)?.[1];
       const type = /content-type:\s*([^\r\n]+)/i.exec(head)?.[1];
       parts.push({ name, filename, contentType: type, content });
     }
-    start = next;
+    start = next + 2; // skip the CRLF before the next delimiter
   }
   return parts;
 };

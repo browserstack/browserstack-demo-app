@@ -232,3 +232,54 @@ test('httpbin extras: /anything/<path> echoes the full path, /ip reports the cli
   assert.deepEqual(any.json.args, { x: '1' });
   assert.equal((await call('/ip', { headers: { 'x-forwarded-for': '203.0.113.9, 10.0.0.1' } })).json.origin, '203.0.113.9');
 });
+
+test('sortBy on an empty result is an empty 200 page; unknown fields are still a 400', async () => {
+  const empty = await call('/products/search?q=NO_MATCH_987654&sortBy=price');
+  assert.equal(empty.status, 200);
+  assert.deepEqual(empty.json.products, []);
+  assert.equal(empty.json.total, 0);
+  assert.equal((await call('/products/search?q=NO_MATCH_987654&sortBy=nope')).status, 400);
+  assert.equal((await call('/users/99999/carts?sortBy=id')).status, 200);
+  assert.equal((await call('/users/99999/carts?sortBy=nope')).status, 400);
+});
+
+test('POST /add: a client-sent id never disagrees with Location', async () => {
+  const add = await call('/products/add', { method: 'POST', ...json({ title: 'x', id: 1 }) });
+  assert.equal(add.status, 201);
+  assert.equal(add.headers.location, `/products/${add.json.id}`);
+  assert.notEqual(add.json.id, 1);
+});
+
+test('POST /orders checks stock against the total quantity per product', async () => {
+  const { accessToken } = await login();
+  const auth = { authorization: `Bearer ${accessToken}`, 'content-type': 'application/json' };
+  const { stock } = (await call('/products/1')).json;
+  assert.ok(stock >= 1);
+  const over = await call('/orders', { method: 'POST', headers: auth, body: { products: [{ id: 1, quantity: stock }, { id: 1, quantity: 1 }] } });
+  assert.equal(over.status, 409);
+  assert.equal(over.json.code, 'OUT_OF_STOCK');
+  assert.equal(over.json.details[0].message, `requested ${stock + 1}, in stock ${stock}`);
+  const split = [{ id: 1, quantity: stock - Math.floor(stock / 2) }, { id: 1, quantity: Math.floor(stock / 2) }].filter((l) => l.quantity > 0);
+  assert.equal((await call('/orders', { method: 'POST', headers: auth, body: { products: split } })).status, 201);
+});
+
+test('multipart: boundary-like bytes stay in the file; name is not read out of filename', async () => {
+  const boundary = 'bnd';
+  const file = Buffer.from('hello--bndworld');
+  const mp = Buffer.concat([
+    Buffer.from(`--${boundary}\r\nContent-Disposition: form-data; filename="a.txt"; name="file"\r\nContent-Type: text/plain\r\n\r\n`),
+    file,
+    Buffer.from(`\r\n--${boundary}--\r\n`),
+  ]);
+  const up = await call('/upload', { method: 'POST', body: mp, headers: { 'content-type': `multipart/form-data; boundary=${boundary}` } });
+  assert.equal(up.status, 201);
+  assert.equal(up.json.files[0].field, 'file');
+  assert.equal(up.json.files[0].size, file.length);
+  assert.equal(up.json.files[0].sha256, crypto.createHash('sha256').update(file).digest('hex'));
+});
+
+test('/bytes?gzip=1 honours gzip;q=0 in Accept-Encoding', async () => {
+  assert.equal((await call('/bytes/32?gzip=1', { headers: { 'accept-encoding': 'gzip;q=0' } })).headers['content-encoding'], undefined);
+  assert.equal((await call('/bytes/32?gzip=1', { headers: { 'accept-encoding': 'br, gzip;q=1' } })).headers['content-encoding'], 'gzip');
+  assert.equal((await call('/bytes/32?gzip=1', { headers: { 'accept-encoding': 'identity' } })).headers['content-encoding'], undefined);
+});

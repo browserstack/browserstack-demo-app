@@ -25,11 +25,12 @@ const project = (item, select) => {
   return out;
 };
 
-const page = (ctx, key, items) => {
+// `sample` is a record of the whole collection, so sortBy is validated even when the filter matched nothing.
+const page = (ctx, key, items, sample = items[0]) => {
   const p = listParams(ctx, items.length);
   let list = items;
   if (p.sortBy) {
-    if (!items.length || !(p.sortBy in items[0])) throw new KnobError(`sortBy "${p.sortBy}" is not a field of ${key}`);
+    if (!sample || !(p.sortBy in sample)) throw new KnobError(`sortBy "${p.sortBy}" is not a field of ${key}`);
     const dir = p.order === 'desc' ? -1 : 1;
     list = [...items].sort((a, b) => (a[p.sortBy] > b[p.sortBy] ? dir : a[p.sortBy] < b[p.sortBy] ? -dir : 0));
   }
@@ -80,7 +81,7 @@ const collection = ({ name, singular, items, schema, required = [], searchFields
   const search = (ctx) => {
     const q = (ctx.query.get('q') || '').toLowerCase();
     const hits = items.filter((x) => searchFields.some((f) => String(x[f]).toLowerCase().includes(q)));
-    return page(ctx, name, hits.map(view));
+    return page(ctx, name, hits.map(view), items.length ? view(items[0]) : undefined);
   };
   const add = async (ctx) => {
     const body = await readJson(ctx);
@@ -92,7 +93,9 @@ const collection = ({ name, singular, items, schema, required = [], searchFields
     if (unique && body[unique] !== undefined && items.some((x) => x[unique] === body[unique])) {
       return ctx.error(409, `${singular} with ${unique} '${body[unique]}' already exists`, { code: 'CONFLICT' });
     }
-    return ctx.json(201, view({ id: items.length + 1, ...body }), { Location: `/${name}/${items.length + 1}` });
+    // The generated id goes last so a client-sent `id` cannot disagree with Location.
+    const id = items.length + 1;
+    return ctx.json(201, view({ ...body, id }), { Location: `/${name}/${id}` });
   };
   const update = async (ctx) => {
     const id = parseId(ctx, singular);
@@ -124,7 +127,7 @@ const collection = ({ name, singular, items, schema, required = [], searchFields
 const byOwner = (key, items, field) => (ctx) => {
   const id = Number(ctx.params.id);
   if (!/^\d{1,9}$/.test(ctx.params.id)) return ctx.error(400, `Invalid id '${ctx.params.id}'`, { code: 'INVALID_ID' });
-  return page(ctx, key, items.filter((x) => x[field] === id));
+  return page(ctx, key, items.filter((x) => x[field] === id), items[0]);
 };
 
 // POST /orders: an authenticated checkout with the error paths a real one has.
@@ -144,9 +147,12 @@ const createOrder = async (ctx) => {
     else lines.push({ product, quantity: line.quantity });
   }
   if (details.length) return ctx.error(422, 'Validation failed', { code: 'VALIDATION_FAILED', details });
-  const short = lines.filter((l) => l.quantity > l.product.stock);
+  // Stock is checked per product across all lines, so repeating a product cannot exceed it.
+  const totals = new Map();
+  for (const l of lines) totals.set(l.product, (totals.get(l.product) || 0) + l.quantity);
+  const short = [...totals].filter(([product, quantity]) => quantity > product.stock);
   if (short.length) {
-    return ctx.error(409, 'Insufficient stock', { code: 'OUT_OF_STOCK', details: short.map((l) => ({ field: `product ${l.product.id}`, message: `requested ${l.quantity}, in stock ${l.product.stock}` })) });
+    return ctx.error(409, 'Insufficient stock', { code: 'OUT_OF_STOCK', details: short.map(([product, quantity]) => ({ field: `product ${product.id}`, message: `requested ${quantity}, in stock ${product.stock}` })) });
   }
   const order = data.summarise(1000 + data.carts.length, user.id, lines.map((l) => data.cartLine(l.product, l.quantity)));
   return ctx.json(201, { ...order, status: 'created' }, { Location: `/orders/${order.id}` });
@@ -157,7 +163,7 @@ const categories = (ctx) => ctx.json(200, data.categories);
 const byCategory = (ctx) => {
   const slug = ctx.params.slug;
   if (!data.categories.some((c) => c.slug === slug)) return ctx.error(404, `Category '${slug}' not found`, { code: 'CATEGORY_NOT_FOUND' });
-  return page(ctx, 'products', data.products.filter((p) => p.category === slug));
+  return page(ctx, 'products', data.products.filter((p) => p.category === slug), data.products[0]);
 };
 
 const routes = [

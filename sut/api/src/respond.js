@@ -59,6 +59,18 @@ const renderError = (body, format) => {
   return { type: 'application/json', text: JSON.stringify(body) };
 };
 
+// The caller's X-Request-Id when it is a sane token, else a fresh one.
+const requestIdFor = (req) => {
+  const incoming = req.headers['x-request-id'];
+  return typeof incoming === 'string' && /^[\w.-]{1,128}$/.test(incoming) ? incoming : crypto.randomUUID();
+};
+
+// Tracing headers every response carries, meta and preflight responses included.
+const traceHeaders = (requestId, startedAt) => ({
+  'X-Request-Id': requestId,
+  'Server-Timing': `app;dur=${Date.now() - startedAt}`,
+});
+
 class Ctx {
   constructor(req, res, { url, path, knobs, startedAt }) {
     this.req = req;
@@ -72,8 +84,7 @@ class Ctx {
     this.route = '*';
     this.params = {};
     this.done = false;
-    const incoming = req.headers['x-request-id'];
-    this.requestId = typeof incoming === 'string' && /^[\w.-]{1,128}$/.test(incoming) ? incoming : crypto.randomUUID();
+    this.requestId = requestIdFor(req);
     this.stats = stats.get(this.run);
   }
 
@@ -84,8 +95,7 @@ class Ctx {
 
   baseHeaders(extra = {}) {
     return {
-      'X-Request-Id': this.requestId,
-      'Server-Timing': `app;dur=${Date.now() - this.startedAt}`,
+      ...traceHeaders(this.requestId, this.startedAt),
       'Cache-Control': 'no-store',
       'Access-Control-Allow-Origin': '*',
       'Access-Control-Expose-Headers': 'X-Request-Id, Server-Timing, Retry-After, ETag, Location',
@@ -134,4 +144,4 @@ class Ctx {
   }
 }
 
-module.exports = { Ctx, STATUS_TEXT, codeFor, errorBody, negotiate, renderError };
+module.exports = { Ctx, STATUS_TEXT, codeFor, errorBody, negotiate, renderError, requestIdFor, traceHeaders };

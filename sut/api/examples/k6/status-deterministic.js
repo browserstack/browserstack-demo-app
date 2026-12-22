@@ -22,8 +22,10 @@ import http from 'k6/http';
 import { check } from 'k6';
 
 const API = (__ENV.SUT_API || 'http://host.docker.internal:8080').replace(/\/+$/, '');
+// The init context runs once per VU, so a Date.now() id here would differ between setup() and
+// the scenario VUs: setup() picks the id once and every scenario reads it from its data.
 const RUN = __ENV.SUT_RUN || `k6-${Date.now()}`;
-const tag = { headers: { 'x-sut-run': RUN } };
+const tagFor = (run) => ({ headers: { 'x-sut-run': run } });
 
 export const options = {
   scenarios: {
@@ -38,17 +40,17 @@ export function setup() {
   return { run: RUN };
 }
 
-export function mix() {
-  http.get(`${API}/mix?weights=200:90,404:5,500:5`, tag);
+export function mix(data) {
+  http.get(`${API}/mix?weights=200:90,404:5,500:5`, tagFor(data.run));
 }
 
-export function faults() {
+export function faults(data) {
   const path = __ITER % 2 === 0 ? '/fault/reset' : '/fault/empty';
-  http.get(`${API}${path}`, tag);
+  http.get(`${API}${path}`, tagFor(data.run));
 }
 
-export function failingChecks() {
-  const res = http.get(`${API}/http/200`, tag);
+export function failingChecks(data) {
+  const res = http.get(`${API}/http/200`, tagFor(data.run));
   check(res, { 'deliberately failing check (must not count as an LT error)': (r) => r.status === 201 });
 }
 

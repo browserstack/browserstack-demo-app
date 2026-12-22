@@ -8,9 +8,10 @@ const { STATUS_TEXT } = require('../respond');
 const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
 
 // Relative, same-host paths only, so /redirect-to cannot be used as an open redirect.
-// Control characters and spaces are refused too: browsers strip e.g. a tab, turning "/\t/x" into "//x".
+// Only printable ASCII is allowed: browsers strip e.g. a tab, turning "/\t/x" into "//x", and Node
+// throws on a non-ASCII header value such as "/€", which would leave the request with no response.
 const safeLocation = (value) => {
-  if (typeof value !== 'string' || !/^\/(?![/\\])/.test(value) || /[\x00-\x20\x7f\\]/.test(value)) return false;
+  if (typeof value !== 'string' || !/^\/(?![/\\])/.test(value) || /[^\x21-\x7e]|\\/.test(value)) return false;
   try {
     return new URL(value, 'http://sut.local').origin === 'http://sut.local';
   } catch {
@@ -27,6 +28,13 @@ const withQuery = (ctx, path) => {
 };
 
 const REDIRECT_CODES = new Set([300, 301, 302, 303, 305, 307, 308]);
+
+// Location plus Retry-After when the retryAfter knob asks for it (the knob covers every 3xx).
+const redirectHeaders = (ctx, location) => {
+  const headers = { Location: location };
+  if (ctx.knobs.retryAfter !== undefined) headers['Retry-After'] = String(ctx.knobs.retryAfter);
+  return headers;
+};
 
 // The response for an explicit status, shared by /http/<code> and the global `status` knob.
 const respondWithStatus = (ctx, status, message) => {
@@ -85,7 +93,7 @@ const redirectChain = (ctx) => {
     return ctx.error(400, 'redirectStatus must be 301, 302, 303, 307 or 308', { code: 'BAD_KNOB' });
   }
   const next = n > 1 ? `/redirect/${n - 1}` : '/http/200';
-  return ctx.json(code, { status: code, remaining: n - 1, location: next }, { Location: withQuery(ctx, next) });
+  return ctx.json(code, { status: code, remaining: n - 1, location: next }, redirectHeaders(ctx, withQuery(ctx, next)));
 };
 
 const redirectTo = (ctx) => {
@@ -93,7 +101,7 @@ const redirectTo = (ctx) => {
   if (!safeLocation(url)) return ctx.error(400, 'url must be a path on this host, e.g. /products/1', { code: 'BAD_KNOB' });
   const code = readInt(ctx.query, 'redirectStatus', { min: 300, max: 308 }) ?? 302;
   if (![301, 302, 303, 307, 308].includes(code)) return ctx.error(400, 'redirectStatus must be 301, 302, 303, 307 or 308', { code: 'BAD_KNOB' });
-  return ctx.json(code, { status: code, location: url }, { Location: url });
+  return ctx.json(code, { status: code, location: url }, redirectHeaders(ctx, url));
 };
 
 const etag = (ctx) => {
@@ -152,14 +160,15 @@ const drip = async (ctx) => {
   const chunks = readInt(ctx.query, 'chunks', { min: 1, max: config.maxChunks }) ?? 10;
   const bytes = readInt(ctx.query, 'bytes', { min: chunks, max: config.maxBytes }) ?? Math.max(chunks, 100);
   if (ttfbMs) await sleep(ttfbMs);
-  if (ctx.req.socket.destroyed) return undefined;
+  // A client that gives up is counted as a fault, so /stats requests = responses + faults.
+  if (ctx.req.socket.destroyed) return ctx.fault('client_aborted');
   ctx.done = true;
   ctx.res.writeHead(200, { ...ctx.baseHeaders(), 'Content-Type': 'application/octet-stream', 'Content-Length': bytes });
   const per = Math.floor(bytes / chunks);
   const gap = chunks > 1 ? durationMs / (chunks - 1) : 0;
   for (let i = 0; i < chunks; i += 1) {
     if (i > 0 && gap) await sleep(gap);
-    if (ctx.res.destroyed) return undefined;
+    if (ctx.res.destroyed) return ctx.fault('client_aborted');
     const size = i === chunks - 1 ? bytes - per * (chunks - 1) : per;
     ctx.res.write(Buffer.alloc(size, 0x2a));
     ctx.stats.bytesOut += size;
@@ -178,7 +187,7 @@ const chunked = async (ctx) => {
   ctx.res.writeHead(200, { ...ctx.baseHeaders(), 'Content-Type': 'text/plain; charset=utf-8' });
   for (let i = 0; i < n; i += 1) {
     if (i > 0 && intervalMs) await sleep(intervalMs);
-    if (ctx.res.destroyed) return undefined;
+    if (ctx.res.destroyed) return ctx.fault('client_aborted');
     ctx.res.write(Buffer.alloc(size, 0x61 + (i % 26)));
     ctx.stats.bytesOut += size;
   }
